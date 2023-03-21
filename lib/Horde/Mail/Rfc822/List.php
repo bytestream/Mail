@@ -303,6 +303,10 @@ class Horde_Mail_Rfc822_List
     {
         $add = array();
 
+        if ($obs instanceof Horde_Mime_Headers_Element_Address) {
+            $obs = $obs->getAddressList();
+        }
+
         if (!($obs instanceof Horde_Mail_Rfc822_List) &&
             !is_array($obs)) {
             $obs = array($obs);
