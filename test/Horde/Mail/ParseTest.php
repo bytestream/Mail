@@ -636,4 +636,20 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
         $this->assertEquals(ord('A'), $result);
     }
 
+    public function testParsingListWithNull()
+    {
+        $errors = array();
+        set_error_handler(function ($errno, $errstr) use (&$errors) {
+            $errors[] = $errstr;
+            return true;
+        });
+        try {
+            $ob = $this->rfc822->parseAddressList(array(null, 'foo@example.com'));
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame(array(), $errors);
+        $this->assertEquals(array('foo@example.com'), $ob->bare_addresses);
+    }
 }
