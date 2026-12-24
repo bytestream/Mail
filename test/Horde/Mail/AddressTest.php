@@ -163,4 +163,23 @@ class Horde_Mail_AddressTest extends \PHPUnit\Framework\TestCase
         );
     }
 
+    public function testEmptyAddress()
+    {
+        $errors = array();
+        set_error_handler(function ($errno, $errstr) use (&$errors) {
+            $errors[] = $errstr;
+            return true;
+        });
+        try {
+            $address = new Horde_Mail_Rfc822_Address();
+            $encoded = $address->writeAddress(array('encode' => true));
+            $valid = $address->valid;
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame(array(), $errors);
+        $this->assertSame('', $encoded);
+        $this->assertFalse($valid);
+    }
 }
