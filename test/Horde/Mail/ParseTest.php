@@ -677,8 +677,21 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
     {
         return array(
             array('ACME: News <a@example.com>, '),
-            array('ACME: (News <a@example.com>, ')
+            array('ACME: (News <a@example.com>, '),
+            array('a@example.com; '),
+            array('a@example.com '),
+            array('"Smith, J" ')
         );
+    }
+
+    public function testParsingNameAndGroupAfterManyQuotedStrings()
+    {
+        $addresses = $this->rfc822->parseAddressList(
+            str_repeat('"A" ', 1000) . ', "Bob" <b@example.com>, Group: c@example.com;'
+        );
+
+        $this->assertEquals('Bob <b@example.com>', strval($addresses[1000]));
+        $this->assertEquals('Group: c@example.com;', strval($addresses[1001]));
     }
 
     public function testParsingBrokenGroupsPerformance()
@@ -687,6 +700,17 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
         $list = $this->rfc822->parseAddressList('a@example.com, ' . str_repeat('<; ":"', 60000));
 
         $this->assertEquals('a@example.com', strval($list[0]));
+        $this->assertLessThan(5, getrusage()['ru_utime.tv_sec'] - $start);
+    }
+
+    public function testParsingGroupsWithCommentsPerformance()
+    {
+        $start = getrusage()['ru_utime.tv_sec'];
+        $list = $this->rfc822->parseAddressList(
+            '"A"' . str_repeat('(B)', 80000) . ':;' . str_repeat('"A"(B):;', 40000) . 'a@example.com'
+        );
+
+        $this->assertCount(1, $list);
         $this->assertLessThan(5, getrusage()['ru_utime.tv_sec'] - $start);
     }
 
