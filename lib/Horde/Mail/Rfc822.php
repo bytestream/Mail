@@ -96,6 +96,46 @@ class Horde_Mail_Rfc822
     protected $_comments = array();
 
     /**
+     * Start of the last group member that was read. If its group fails, a group that
+     * starts before this position would normally fail at the same place.
+     *
+     * @var integer
+     */
+    protected $_noGroupBefore;
+
+    /**
+     * Number of characters that may still be read twice, so that long lists don't
+     * take quadratic time. If a group turns out to be a name with a colon, the
+     * parser goes back to its start. _quotedEnd() reads quoted strings and their
+     * comments in advance. Once nothing is left, no more groups are read.
+     *
+     * @var integer
+     */
+    protected $_rereadLeft;
+
+    /**
+     * Start and end of the last search of _findAngleAddr(), kept for reuse.
+     *
+     * @var array
+     */
+    protected $_searched;
+
+    /**
+     * Start of each quoted string that _quotedEnd() has read last => position after
+     * all of them and their comments. Kept for reuse.
+     *
+     * @var array
+     */
+    protected $_quotedEnds;
+
+    /**
+     * Start and end of the last atom that _phraseEnd() has found, kept for reuse.
+     *
+     * @var array
+     */
+    protected $_atom;
+
+    /**
      * List object to return in parseAddressList().
      *
      * @var Horde_Mail_Rfc822_List
@@ -178,6 +218,11 @@ class Horde_Mail_Rfc822
             $this->_data = implode(',', $tmp);
             $this->_datalen = strlen($this->_data);
             $this->_ptr = 0;
+            $this->_noGroupBefore = 0;
+            $this->_rereadLeft = 100000 + 10 * $this->_datalen;
+            $this->_searched = array('start' => -1, 'end' => -1);
+            $this->_quotedEnds = array();
+            $this->_atom = array('start' => -1, 'end' => -1);
 
             $this->_parseAddressList();
         }
@@ -291,12 +336,118 @@ class Horde_Mail_Rfc822
     protected function _parseAddress()
     {
         $start = $this->_ptr;
-        if (!$this->_parseGroup()) {
-            $this->_ptr = $start;
-            if ($mbox = $this->_parseMailbox()) {
-                $this->_listob->add($mbox);
+        try {
+            if ($this->_parseGroup()) {
+                return;
             }
+        } catch (Horde_Mail_Exception $e) {
+            /* In non-strict mode, if an unterminated "group" is actually a
+             * name-addr with an unencoded ':' in the display-name (e.g.
+             * "ACME : The professional network <addr>"), recover by
+             * rewinding and falling back to _parseMailbox below. The
+             * fallback only triggers if _findAngleAddr() finds a '<'. */
+            if (!empty($this->_params['validate'])
+                || ($this->_findAngleAddr($start) === false)) {
+                throw $e;
+            }
+            $this->_rereadLeft -= $this->_ptr - $start;
         }
+        $this->_ptr = $start;
+        if ($mbox = $this->_parseMailbox()) {
+            $this->_listob->add($mbox);
+        }
+    }
+
+    /**
+     * Returns the position where _rfc822ParsePhrase() would stop in non-strict
+     * mode, without moving there: after the quoted strings and the atom that
+     * follows them, which goes up to the next ',', '<' or ':'.
+     *
+     * @return integer  The position.
+     *
+     * @throws Horde_Mail_Exception
+     */
+    protected function _phraseEnd()
+    {
+        if ($this->_curr() == '.') {
+            throw new Horde_Mail_Exception('Error when parsing a phrase.');
+        }
+
+        $end = $this->_quotedEnd($this->_ptr);
+        if (($end > $this->_ptr)
+            && !$this->_rfc822IsAtext(substr($this->_data, $end, 1))) {
+            return $end;
+        }
+
+        if (($end < $this->_atom['start']) || ($end > $this->_atom['end'])) {
+            $this->_atom = array(
+                'start' => $end,
+                'end' => $end + strcspn($this->_data, ',<:', $end)
+            );
+        }
+
+        return $this->_atom['end'];
+    }
+
+    /**
+     * Returns the position after the quoted strings that start at $from and their
+     * comments, or $from if there are none.
+     */
+    protected function _quotedEnd($from)
+    {
+        if (substr($this->_data, $from, 1) != '"') {
+            return $from;
+        }
+
+        if (!isset($this->_quotedEnds[$from])) {
+            $ptr = $this->_ptr;
+            $comments = $this->_comments;
+            $this->_comments = array();
+            $this->_ptr = $from;
+            $starts = array();
+            $str = '';
+
+            do {
+                $starts[] = $this->_ptr;
+                $this->_rfc822ParseQuotedString($str);
+            } while ($this->_curr() == '"');
+
+            $this->_quotedEnds = array_fill_keys($starts, $this->_ptr);
+            $this->_rereadLeft -= $this->_ptr - $from;
+            $this->_ptr = $ptr;
+            $this->_comments = $comments;
+        }
+
+        return $this->_quotedEnds[$from];
+    }
+
+    /**
+     * Returns the position of the first '<' between $from and the next ',' or
+     * ';', or false if there is none. Skips quoted strings, and comments without
+     * '<' or other comments in them. A quoted string starts at the start of a word
+     * and ends at the end of one, so that the quote in '27" TVs' doesn't start one.
+     */
+    protected function _findAngleAddr($from)
+    {
+        $from = $this->_quotedEnd($from);
+
+        if (($from < $this->_searched['start']) || ($from > $this->_searched['end'])) {
+            $regex = '/\G(?:(?<![^\s:])"(?!\s)(?:[^"\\\\]++|\\\\.)*+"(?!\w)|\([^()<]*+\)|["(]|[^<,;"(]++)*+/s';
+            // PCRE fails at too many quotes or '('. The rest of the list then has no result.
+            $this->_searched = array(
+                'start' => $from,
+                'end' => preg_match($regex, $this->_data, $match, 0, $from)
+                    ? $from + strlen($match[0])
+                    : $this->_datalen
+            );
+            $this->_rereadLeft -= $this->_searched['end'] - $from;
+        }
+
+        $end = $this->_searched['end'];
+
+        return (substr($this->_data, $end, 1) == '<')
+            ? $end
+            : false;
     }
 
     /**
@@ -309,6 +460,16 @@ class Horde_Mail_Rfc822
      */
     protected function _parseGroup()
     {
+        if (($this->_ptr < $this->_noGroupBefore)
+            || ($this->_rereadLeft < 0)) {
+            return false;
+        }
+
+        if (empty($this->_params['validate'])
+            && (substr($this->_data, $this->_phraseEnd(), 1) != ':')) {
+            return false;
+        }
+
         $this->_rfc822ParsePhrase($groupname);
 
         if ($this->_curr(true) != ':') {
@@ -331,6 +492,7 @@ class Horde_Mail_Rfc822
             }
 
             /* mailbox-list = (mailbox *("," mailbox)) / obs-mbox-list */
+            $this->_noGroupBefore = $this->_ptr;
             $addresses->add($this->_parseMailbox());
 
             switch ($this->_curr()) {
@@ -381,7 +543,37 @@ class Horde_Mail_Rfc822
      */
     protected function _parseNameAddr()
     {
+        $end = 0;
+
+        if (empty($this->_params['validate'])) {
+            $phrase_end = $this->_phraseEnd();
+            $chr = substr($this->_data, $phrase_end, 1);
+            // A ',' ends the address, even in quotes in the middle of a name.
+            if ($chr == ',') {
+                return false;
+            }
+
+            /* In non-strict mode, tolerate disallowed characters (e.g. ':') in
+             * the display-name: it goes up to the next angle-addr. */
+            $end = ($chr == '<')
+                ? $phrase_end
+                : $this->_findAngleAddr($this->_ptr);
+            // A '<' before the end of the phrase is in a comment.
+            if (($end === false) || ($end < $phrase_end)) {
+                return false;
+            }
+        }
+
         $this->_rfc822ParsePhrase($personal);
+
+        if ($this->_ptr < $end) {
+            // The phrase doesn't contain the whitespace after it.
+            if ($this->_ptr && ctype_space($this->_data[$this->_ptr - 1])) {
+                $personal .= ' ';
+            }
+            $personal = trim($personal . substr($this->_data, $this->_ptr, $end - $this->_ptr));
+            $this->_ptr = $end;
+        }
 
         if ($ob = $this->_parseAngleAddr()) {
             $ob->personal = $personal;
