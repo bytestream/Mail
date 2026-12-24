@@ -498,6 +498,7 @@ class Horde_Mail_Rfc822
         $route = array();
 
         while ($this->_curr() !== false) {
+            $str = '';
             $this->_rfc822ParseDomain($str);
             $route[] = '@' . $str;
 
