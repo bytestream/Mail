@@ -319,10 +319,12 @@ class Horde_Mail_Rfc822_List
             }
 
             if ($val instanceof Horde_Mail_Rfc822_List) {
+                $old = $val->_filter;
                 $val->setIteratorFilter(self::BASE_ELEMENTS);
                 foreach ($val as $val2) {
                     $add[] = $val2;
                 }
+                $val->_filter = $old;
             } elseif ($val instanceof Horde_Mail_Rfc822_Object) {
                 $add[] = $val;
             }
