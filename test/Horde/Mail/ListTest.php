@@ -537,4 +537,36 @@ class Horde_Mail_ListTest extends \PHPUnit\Framework\TestCase
         );
     }
 
+    /**
+     * @dataProvider addressHeaderProvider
+     */
+    public function testAddWithAddressHeader($header)
+    {
+        $list = new Horde_Mail_Rfc822_List();
+        $list->add($header);
+
+        $this->assertSame(
+            array('foo@example.com', 'bar@example.com'),
+            $list->bare_addresses
+        );
+    }
+
+    public function testAddDoesNotChangeAddressHeader()
+    {
+        $header = new Horde_Mime_Headers_Addresses('to', 'Group: foo@example.com, bar@example.com;');
+
+        $list = new Horde_Mail_Rfc822_List();
+        $list->add($header);
+
+        // The group and its members.
+        $this->assertCount(3, iterator_to_array($header->getAddressList(true), false));
+    }
+
+    public function addressHeaderProvider()
+    {
+        return array(
+            array(new Horde_Mime_Headers_Addresses('to', 'foo@example.com, bar@example.com')),
+            array(new Horde_Mime_Headers_AddressesMulti('resent-to', array('foo@example.com', 'bar@example.com')))
+        );
+    }
 }
