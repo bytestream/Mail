@@ -543,6 +543,25 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
         );
     }
 
+    public function testParsingRouteWithSeveralDomains()
+    {
+        // The parser discards the route, so $route keeps it.
+        $parser = new class extends Horde_Mail_Rfc822 {
+            public $route;
+
+            protected function _parseDomainList()
+            {
+                return $this->route = parent::_parseDomainList();
+            }
+        };
+        $list = $parser->parseAddressList('<@a.example.com,@b.example.com:user@example.com>', array(
+            'validate' => true
+        ));
+
+        $this->assertEquals('user@example.com', strval($list[0]));
+        $this->assertEquals(array('@a.example.com', '@b.example.com'), $parser->route);
+    }
+
     public function testDefaultDomain()
     {
         $address = 'foo@example2.com';
