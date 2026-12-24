@@ -576,11 +576,31 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
             ),
             array(
                 'ACME: 27 " TVs <a@example.com>, 32 " TVs <b@example.com>',
-                array('a@example.com' => 'ACME: 27 " TVs', 'b@example.com' => '32 " TVs')
+                array('b@example.com' => 'ACME: 27 " TVs <a@example.com>, 32 " TVs')
             ),
             array(
-                'ACME: 27"-TVs <a@example.com>, 32" TVs <b@example.com>',
-                array('a@example.com' => 'ACME: 27"-TVs', 'b@example.com' => '32" TVs')
+                'ACME @home: 27 " TVs <a@example.com>, 32 " TVs <b@example.com>',
+                array('a@example.com' => 'ACME @home: 27 " TVs', 'b@example.com' => '32 " TVs')
+            ),
+            array(
+                'ACME @home: 27"-TVs <a@example.com>, 32" TVs <b@example.com>',
+                array('a@example.com' => 'ACME @home: 27"-TVs', 'b@example.com' => '32" TVs')
+            ),
+            array(
+                'ACME: "Smith, J" @home <a@example.com>',
+                array('a@example.com' => 'ACME: "Smith, J" @home')
+            ),
+            array(
+                'Boss "<, y" <a@example.com> "<c@example.com>',
+                array('a@example.com' => 'y"')
+            ),
+            array(
+                '(Bob) a@example.com, b@example.com',
+                array('a@example.com' => null, 'b@example.com' => null)
+            ),
+            array(
+                '(Bob <c@example.com )a@example.com',
+                array('a@example.com' => null)
             ),
             array(
                 '"田中, 太郎"様 <a@example.com>',
@@ -613,6 +633,63 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
             array(
                 'b@example.com,"Smith, J": News <a@example.com>',
                 array('b@example.com' => null, 'a@example.com' => 'Smith, J: News')
+            ),
+            array(
+                'News "<c@example.com>" <a@example.com>',
+                array('a@example.com' => 'News "<c@example.com>"')
+            ),
+            array(
+                'Tips "c@example.com, News" <a@example.com>',
+                array('a@example.com' => 'Tips "c@example.com, News"')
+            ),
+            array(
+                'News (was (now) <c@example.com>) <a@example.com>',
+                array('a@example.com' => 'News (was (now) <c@example.com>)')
+            ),
+            array(
+                'ACME: News (was <c@example.com>) <a@example.com>',
+                array('a@example.com' => 'ACME: News (was <c@example.com>)')
+            ),
+            array(
+                'a@example.com (was <c@example.com>), b@example.com',
+                array('a@example.com' => null, 'b@example.com' => null)
+            ),
+            array(
+                'a."b"@example.com (was <c@example.com>)',
+                array('a."b"@example.com' => null)
+            ),
+            array(
+                'News "Smith, J" <a@example.com> (Bob), b@example.com',
+                array('a@example.com' => 'News "Smith, J"', 'b@example.com' => null)
+            ),
+            // The quotes and comments of the first entry aren't complete.
+            array(
+                '27" TVs <a@example.com>, "Smith: J" <b@example.com>;',
+                array('a@example.com' => '27" TVs', 'b@example.com' => 'Smith: J')
+            ),
+            array(
+                '27" TVs <a@example.com>, "Re: x; y" <b@example.com>',
+                array('a@example.com' => '27" TVs', 'b@example.com' => 'Re: x; y')
+            ),
+            array(
+                '27" TVs <a@example.com>, "Bob <b@example.com>" <b@example.com>',
+                array('a@example.com' => '27" TVs', 'b@example.com' => 'Bob <b@example.com>')
+            ),
+            array(
+                '27" TVs <a@example.com>, "b@example.com, Bob" <b@example.com>',
+                array('a@example.com' => '27" TVs', 'b@example.com' => 'b@example.com, Bob')
+            ),
+            array(
+                '27" TVs <a@example.com>, "32\\" TVs" <b@example.com>',
+                array('a@example.com' => '27" TVs', 'b@example.com' => '32" TVs')
+            ),
+            array(
+                'ACME: 27" TVs (Sales, EMEA) <a@example.com>',
+                array('a@example.com' => 'ACME: 27" TVs (Sales, EMEA)')
+            ),
+            array(
+                'News "Tips <a@example.com>',
+                array('a@example.com' => 'News "Tips')
             ),
             // Groups without a semicolon at the end.
             array('undisclosed-recipients:', array()),
@@ -647,6 +724,28 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
 
         $this->assertContains('a@example.com', $addresses);
         $this->assertNotContains('c@example.com', $addresses);
+    }
+
+    public function testParsingQuotesInGroupName()
+    {
+        $list = $this->rfc822->parseAddressList(
+            'Team "A, B <c@example.com>": "a"@example.com (was <c@example.com>), News "C, D" <b@example.com>;'
+        );
+
+        $this->assertEquals('Team "A, B <c@example.com>"', $list[0]->groupname);
+        $this->assertEquals(array('a@example.com', 'b@example.com'), $list->bare_addresses);
+    }
+
+    public function testParsingQuotesInGroupMember()
+    {
+        $list = $this->rfc822->parseAddressList(
+            'Team: "Smith, J" <a@example.com>, b@[IPv6:2001:db8::1], 27" TVs <c@example.com>; '
+                . 'ACME: News "Tips" <d@example.com>'
+        );
+
+        $this->assertEquals('Team', $list[0]->groupname);
+        $this->assertCount(3, $list[0]->addresses);
+        $this->assertContains('d@example.com', $list->bare_addresses);
     }
 
     public function testParsingGroupInNextListAfterColonInDisplayName()
@@ -712,6 +811,38 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
 
         $this->assertCount(1, $list);
         $this->assertLessThan(5, getrusage()['ru_utime.tv_sec'] - $start);
+    }
+
+    public function testParsingGroupAfterManyComments()
+    {
+        $list = $this->rfc822->parseAddressList(
+            str_repeat('a@example.com (Bob) <a@example.com>, ', 1000) . 'Group: b@example.com;'
+        );
+
+        $this->assertEquals('Group: b@example.com;', strval($list[1000]));
+    }
+
+    /**
+     * @dataProvider incompleteEntriesProvider
+     */
+    public function testParsingIncompleteEntriesPerformance($list)
+    {
+        $start = getrusage()['ru_utime.tv_sec'];
+        $this->rfc822->parseAddressList($list);
+
+        $this->assertLessThan(5, getrusage()['ru_utime.tv_sec'] - $start);
+    }
+
+    public function incompleteEntriesProvider()
+    {
+        return array(
+            array(str_repeat('."b"', 40000)),
+            array(str_repeat('a(b)@c ', 40000)),
+            array(str_repeat('A:"x"<a@b>,)<(,', 30000)),
+            array(str_repeat('A"x":<b;,', 30000)),
+            array(str_repeat('A"x":<\\";,', 30000)),
+            array(str_repeat('@', 200000))
+        );
     }
 
     public function testParsingDisplayNameBeyondPcreLimit()
