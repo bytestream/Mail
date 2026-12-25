@@ -322,6 +322,18 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
         );
     }
 
+    public function testParsingIpv6AddressAsDomain()
+    {
+        $ob = $this->rfc822->parseAddressList(
+            'Bob <a@example.com>, b@[IPv6:2001:db8::1], c@[IPv6:2001:db8::1] <c@example.com>'
+        );
+
+        $this->assertEquals(
+            array('a@example.com', 'b@ipv6:2001:db8::1', 'c@example.com'),
+            $ob->bare_addresses
+        );
+    }
+
     public function testLargeParse()
     {
         $email = array_fill(0, 1000, 'A <foo@example.com>, "A B" <foo@example.com>, foo@example.com, Group: A <foo@example.com>;, Group2: "A B" <foo@example.com>;');
@@ -841,7 +853,8 @@ class Horde_Mail_ParseTest extends \PHPUnit\Framework\TestCase
             array(str_repeat('A:"x"<a@b>,)<(,', 30000)),
             array(str_repeat('A"x":<b;,', 30000)),
             array(str_repeat('A"x":<\\";,', 30000)),
-            array(str_repeat('@', 200000))
+            array(str_repeat('@', 200000)),
+            array(str_repeat('@', 200000) . '[IPv6:')
         );
     }
 
